@@ -13,6 +13,7 @@ import (
 	"github.com/madicen/naitv-mcp/internal/setup"
 	"github.com/madicen/naitv-mcp/internal/store"
 	"github.com/madicen/naitv-mcp/internal/tools"
+	"github.com/madicen/naitv-mcp/internal/workflows"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -122,6 +123,21 @@ type uninstallPluginArgs struct {
 type setProjectArgs struct {
 	ProjectDir string `json:"project_dir" jsonschema:"Absolute path to the project root."`
 	EnableLint string `json:"enable_lint,omitempty" jsonschema:"Set to true to enable the lint tool."`
+}
+
+type runWorkflowArgs struct {
+	Name string         `json:"name" jsonschema:"Workflow name (entry name or its tool name)."`
+	Args map[string]any `json:"args,omitempty" jsonschema:"Workflow arguments object, e.g. {\"root_path\":\"/repo\"}."`
+}
+
+// staticToolNames are reserved: runnable workflows with these names are not
+// exposed as their own tools (they remain reachable via run_workflow).
+var staticToolNames = map[string]bool{
+	"initialize": true, "list_entries": true, "get_entry": true, "search_entries": true,
+	"add_entry": true, "update_entry": true, "list_tools": true, "install_plugin": true,
+	"list_plugins": true, "list_available_plugins": true, "uninstall_plugin": true,
+	"set_project": true, "generate_continue_config": true, "export_entries": true,
+	"run_workflow": true, "list_workflows": true,
 }
 
 func registerStaticTools(s *sdkmcp.Server, st *store.Store) {
@@ -265,6 +281,32 @@ func registerStaticTools(s *sdkmcp.Server, st *store.Store) {
 	})
 
 	sdkmcp.AddTool(s, &sdkmcp.Tool{
+		Name: "run_workflow",
+		Description: "Run a runnable workflow (a fixed sequence of checks executed by the server) and return one JSON result. " +
+			"Read its \"report\" field: it is either \"All checks passed.\" or a numbered list of fixes. Use list_workflows to see names and params.",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, args runWorkflowArgs) (*sdkmcp.CallToolResult, any, error) {
+		if strings.TrimSpace(args.Name) == "" {
+			return toolError("name is required")
+		}
+		res, err := workflows.RunByName(ctx, st, args.Name, args.Args)
+		if err != nil {
+			return toolError("run_workflow: %v", err)
+		}
+		return toolResult(res.JSON(), res)
+	})
+
+	sdkmcp.AddTool(s, &sdkmcp.Tool{
+		Name:        "list_workflows",
+		Description: "List runnable workflows (server-executed check sequences) with their params. Run one with run_workflow or its own tool name.",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, _ struct{}) (*sdkmcp.CallToolResult, any, error) {
+		defs, err := workflows.ListDefs(st)
+		if err != nil {
+			return toolError("list_workflows error: %v", err)
+		}
+		return toolResult(formatWorkflowDefs(defs), structuredWorkflowDefs(defs))
+	})
+
+	sdkmcp.AddTool(s, &sdkmcp.Tool{
 		Name:        "install_plugin",
 		Description: "Install a naitv-mcp plugin from a URL, local file path, or plugin name looked up in the registry. Proposes all plugin entries as pending.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, args installPluginArgs) (*sdkmcp.CallToolResult, any, error) {
@@ -287,6 +329,12 @@ func registerStaticTools(s *sdkmcp.Server, st *store.Store) {
 			fmt.Fprintf(&sb, "\nSkipped %d entries (already exist):\n", len(result.Skipped))
 			for _, n := range result.Skipped {
 				fmt.Fprintf(&sb, "  ~ %s\n", n)
+			}
+		}
+		if len(result.Warnings) > 0 {
+			sb.WriteString("\nWarnings:\n")
+			for _, w := range result.Warnings {
+				fmt.Fprintf(&sb, "  ! %s\n", w)
 			}
 		}
 		sb.WriteString("\nReview and approve entries in the naitv-mcp TUI (Review tab).")
@@ -489,6 +537,39 @@ func registerOne(s *sdkmcp.Server, def tools.Def) {
 			out.IsError = true
 		}
 		return out, nil
+	})
+}
+
+// registerWorkflow exposes a runnable workflow as its own MCP tool. Tool
+// definitions are resolved at call time so later-installed tools are used.
+func registerWorkflow(s *sdkmcp.Server, st *store.Store, wf workflows.Def) {
+	desc := wf.Description
+	if desc == "" {
+		desc = fmt.Sprintf("Run workflow %s", wf.EntryName)
+	}
+	desc += " (Runs a fixed sequence of checks server-side; read the \"report\" field of the JSON result.)"
+
+	captured := wf
+	s.AddTool(&sdkmcp.Tool{
+		Name:        wf.Name,
+		Description: desc,
+		InputSchema: dynamicToolInputSchema(wf.Params),
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
+		var raw map[string]any
+		if len(req.Params.Arguments) > 0 {
+			_ = json.Unmarshal(req.Params.Arguments, &raw)
+		}
+		res, err := workflows.RunDef(ctx, st, captured, raw)
+		if err != nil {
+			return &sdkmcp.CallToolResult{
+				Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: fmt.Sprintf("%s: %v", captured.Name, err)}},
+				IsError: true,
+			}, nil
+		}
+		// Findings are not tool errors; IsError is reserved for runner failures.
+		return &sdkmcp.CallToolResult{
+			Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: res.JSON()}},
+		}, nil
 	})
 }
 

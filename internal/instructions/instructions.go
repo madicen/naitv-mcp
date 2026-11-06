@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/madicen/naitv-mcp/internal/workflows"
 	"github.com/madicen/naitv-mcp/pkg/entry"
 )
 
@@ -136,6 +137,13 @@ func writeSection(sb *strings.Builder, heading, intro string, entries []entry.En
 func writeEntry(sb *strings.Builder, e entry.Entry) {
 	fmt.Fprintf(sb, "### %s\n\n", e.Name)
 
+	if workflows.IsRunnable(e) {
+		if wf, err := workflows.ParseDef(e); err == nil {
+			writeRunnableWorkflow(sb, e, wf)
+			return
+		}
+	}
+
 	if body := strings.TrimSpace(e.Body); body != "" {
 		// Multi-line bodies often read as a list of steps/instructions; keep
 		// them as-is so newlines are preserved in the markdown.
@@ -160,6 +168,36 @@ func writeEntry(sb *strings.Builder, e entry.Entry) {
 	}
 
 	sb.WriteString("\n")
+}
+
+// writeRunnableWorkflow renders a server-executed workflow as a single call
+// instruction instead of dumping its steps JSON into the bundle.
+func writeRunnableWorkflow(sb *strings.Builder, e entry.Entry, wf workflows.Def) {
+	params := make([]string, 0, len(wf.Params))
+	for _, p := range wf.Params {
+		params = append(params, p.Name)
+	}
+	call := fmt.Sprintf("`%s`(%s)", wf.Name, strings.Join(params, ", "))
+	if !wf.ExposeAsTool {
+		call = fmt.Sprintf("`run_workflow`(name=%q, args={%s})", e.Name, strings.Join(params, ", "))
+	}
+	line := "Runnable workflow: call " + call
+	if first := firstLine(e.Body); first != "" {
+		line += " — " + first
+	}
+	sb.WriteString(line + "\n")
+	if len(e.Tags) > 0 {
+		fmt.Fprintf(sb, "\n_tags: %s_\n", strings.Join(e.Tags, ", "))
+	}
+	sb.WriteString("\n")
+}
+
+func firstLine(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		s = strings.TrimSpace(s[:i])
+	}
+	return s
 }
 
 func titleCase(s string) string {

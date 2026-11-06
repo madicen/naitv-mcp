@@ -6,6 +6,7 @@ import (
 
 	"github.com/madicen/naitv-mcp/internal/plugin"
 	"github.com/madicen/naitv-mcp/internal/tools"
+	"github.com/madicen/naitv-mcp/internal/workflows"
 	"github.com/madicen/naitv-mcp/pkg/entry"
 )
 
@@ -99,4 +100,40 @@ func formatToolDefs(defs []tools.Def) string {
 		sb.WriteString("\n")
 	}
 	return strings.TrimRight(sb.String(), "\n")
+}
+
+func formatWorkflowDefs(defs []workflows.Def) string {
+	if len(defs) == 0 {
+		return "No runnable workflows. Add a kind=workflow entry with a steps field (see docs/WORKFLOWS.md)."
+	}
+	var sb strings.Builder
+	for i, d := range defs {
+		if i > 0 {
+			sb.WriteString("\n")
+		}
+		fmt.Fprintf(&sb, "%s  — %s\n", d.Signature(), d.EntryName)
+		if d.Description != "" {
+			fmt.Fprintf(&sb, "  %s\n", strings.SplitN(d.Description, "\n", 2)[0])
+		}
+		for _, p := range d.Params {
+			req := ""
+			if p.Required {
+				req = " (required)"
+			}
+			fmt.Fprintf(&sb, "  - %s%s: %s\n", p.Name, req, p.Description)
+		}
+		fmt.Fprintf(&sb, "  steps: %s\n", strings.Join(stepIDs(d), " → "))
+		if !d.ExposeAsTool {
+			fmt.Fprintf(&sb, "  call: run_workflow(name=%q, args={...})\n", d.EntryName)
+		}
+	}
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func stepIDs(d workflows.Def) []string {
+	out := make([]string, len(d.Steps))
+	for i, s := range d.Steps {
+		out[i] = fmt.Sprintf("%s(%s)", s.ID, s.Tool)
+	}
+	return out
 }

@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/madicen/naitv-mcp/internal/store"
+	"github.com/madicen/naitv-mcp/internal/tools"
+	"github.com/madicen/naitv-mcp/internal/workflows"
 	"github.com/madicen/naitv-mcp/internal/xpath"
 	"github.com/madicen/naitv-mcp/pkg/entry"
 )
@@ -15,6 +17,9 @@ type InstallResult struct {
 	Source   string
 	Proposed []string
 	Skipped  []string
+	// Warnings are non-fatal issues, e.g. a runnable workflow step that
+	// references a tool not provided by this plugin or already installed.
+	Warnings []string
 }
 
 type UninstallResult struct {
@@ -63,6 +68,7 @@ func Install(st *store.Store, source string) (*InstallResult, error) {
 	}
 
 	result := &InstallResult{Manifest: m, Source: resolvedSource}
+	result.Warnings = workflowToolWarnings(m, append(existing, pending...))
 	proposedBy := "plugin:" + m.Name
 	var entryIDs []string
 	for _, spec := range m.Entries {
@@ -98,6 +104,44 @@ func Install(st *store.Store, source string) (*InstallResult, error) {
 		},
 	})
 	return result, nil
+}
+
+// workflowToolWarnings reports runnable workflow steps whose tool is neither
+// declared by the manifest nor present (active or pending) in the store. Such
+// tools may come from another plugin, so this is a warning, not an error.
+func workflowToolWarnings(m Manifest, known []entry.Entry) []string {
+	have := map[string]bool{}
+	for _, e := range known {
+		if e.Kind == "tool" && tools.IsExecutable(e) {
+			have[tools.SanitizeName(e.Name)] = true
+		}
+	}
+	for _, spec := range m.Entries {
+		if spec.Kind == "tool" {
+			have[tools.SanitizeName(spec.Name)] = true
+		}
+	}
+	var warnings []string
+	for _, spec := range m.Entries {
+		e := spec.ToEntry("")
+		if !workflows.IsRunnable(e) {
+			continue
+		}
+		wf, err := workflows.ParseDef(e)
+		if err != nil {
+			continue
+		}
+		for _, step := range wf.Steps {
+			if !have[tools.SanitizeName(step.Tool)] {
+				note := ""
+				if step.Optional {
+					note = " (optional step; will be skipped if missing)"
+				}
+				warnings = append(warnings, fmt.Sprintf("workflow %q step %q uses tool %q which is not installed%s", spec.Name, step.ID, step.Tool, note))
+			}
+		}
+	}
+	return warnings
 }
 
 func Uninstall(st *store.Store, name string) (*UninstallResult, error) {

@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"github.com/madicen/naitv-mcp/internal/tools"
+	"github.com/madicen/naitv-mcp/internal/workflows"
 	"github.com/madicen/naitv-mcp/pkg/entry"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -53,4 +54,24 @@ func structuredToolDefs(defs []tools.Def) map[string]any {
 		}
 	}
 	return map[string]any{"tools": out, "count": len(defs)}
+}
+
+func structuredWorkflowDefs(defs []workflows.Def) map[string]any {
+	out := make([]map[string]any, len(defs))
+	for i, d := range defs {
+		params := d.Params
+		if params == nil {
+			params = []tools.Param{}
+		}
+		out[i] = map[string]any{
+			"name":           d.EntryName,
+			"tool_name":      d.Name,
+			"description":    d.Description,
+			"params":         params,
+			"timeout":        d.Timeout.String(),
+			"expose_as_tool": d.ExposeAsTool,
+			"steps":          stepIDs(d),
+		}
+	}
+	return map[string]any{"workflows": out, "count": len(defs)}
 }

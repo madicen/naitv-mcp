@@ -47,7 +47,7 @@ func newRootCmd() *cobra.Command {
 	root.Flags().BoolVar(&demo, "demo", false, "Run with seeded demo data (for VHS recordings)")
 	root.PersistentFlags().String("db", store.DefaultDBPath(), "Path to SQLite database")
 
-	root.AddCommand(newServeCmd(), newInitCmd(), newExportCmd(), newImportCmd(), newDoctorCmd(), newSeedDemoCmd())
+	root.AddCommand(newServeCmd(), newInitCmd(), newExportCmd(), newImportCmd(), newDoctorCmd(), newSeedDemoCmd(), newWorkflowCmd())
 	return root
 }
 

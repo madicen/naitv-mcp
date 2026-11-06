@@ -85,6 +85,9 @@ func execute(ctx context.Context, def Def, strArgs map[string]string, jsonArgs m
 
 	c := exec.CommandContext(tctx, "sh", "-c", cmdStr) //nolint:gosec // exec is user-approved
 	c.Env = filterEnv(def.EnvAllowlist)
+	// After a timeout kills sh, grandchildren (e.g. `sleep`) may keep the
+	// output pipes open; bound how long Wait blocks on them.
+	c.WaitDelay = time.Second
 
 	// Interpolate working_dir from runtime args (e.g. {project_root}) then
 	// expand ~. If placeholders remain unresolved (agent didn't pass the param),

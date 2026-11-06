@@ -3,6 +3,7 @@ package plugin
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/madicen/naitv-mcp/internal/store"
@@ -73,5 +74,44 @@ func TestUninstall_LocalPlugin(t *testing.T) {
 	}
 	if result.Name != "rm-demo" {
 		t.Fatalf("result = %#v", result)
+	}
+}
+
+func TestInstall_WorkflowValidation(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(filepath.Join(dir, "test.db"))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer st.Close()
+
+	write := func(name, manifest string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(manifest), 0o644); err != nil {
+			t.Fatalf("WriteFile: %v", err)
+		}
+		return p
+	}
+
+	bad := write("bad.json", `{"name":"bad-wf","version":"1","entries":[
+		{"kind":"workflow","name":"gate","fields":{"steps":"[{\"id\":\"a\",\"tool\":\"x\"},{\"id\":\"a\",\"tool\":\"y\"}]"}}]}`)
+	if _, err := Install(st, bad); err == nil || !strings.Contains(err.Error(), `duplicate id "a"`) {
+		t.Fatalf("expected duplicate id error, got %v", err)
+	}
+	malformed := write("malformed.json", `{"name":"bad-wf2","version":"1","entries":[
+		{"kind":"workflow","name":"gate","fields":{"steps":"not json"}}]}`)
+	if _, err := Install(st, malformed); err == nil || !strings.Contains(err.Error(), "invalid steps JSON") {
+		t.Fatalf("expected steps JSON error, got %v", err)
+	}
+
+	good := write("good.json", `{"name":"good-wf","version":"1","entries":[
+		{"kind":"tool","name":"lint","fields":{"exec":"true","io_mode":"json"}},
+		{"kind":"workflow","name":"gate","fields":{"steps":"[{\"id\":\"a\",\"tool\":\"lint\"},{\"id\":\"b\",\"tool\":\"other-plugin-tool\",\"optional\":true}]"}}]}`)
+	result, err := Install(st, good)
+	if err != nil {
+		t.Fatalf("Install: %v", err)
+	}
+	if len(result.Warnings) != 1 || !strings.Contains(result.Warnings[0], `"other-plugin-tool"`) {
+		t.Fatalf("warnings = %v", result.Warnings)
 	}
 }

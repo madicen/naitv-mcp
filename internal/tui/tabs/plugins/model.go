@@ -163,6 +163,12 @@ func (m Model) Update(msg tea.Msg) (Model, *Request, tea.Cmd) {
 		} else {
 			r := msg.Result
 			m.status = fmt.Sprintf("Plugin %q installed — %d entries pending approval", r.Manifest.Name, len(r.Proposed))
+			if len(r.Warnings) > 0 {
+				m.status += fmt.Sprintf(" (warning: %s)", r.Warnings[0])
+				if len(r.Warnings) > 1 {
+					m.status += fmt.Sprintf(" +%d more", len(r.Warnings)-1)
+				}
+			}
 			req = &Request{RefreshPendingCount: true}
 		}
 		// Reload installed list regardless of success/failure.
