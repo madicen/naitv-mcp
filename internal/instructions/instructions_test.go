@@ -89,3 +89,33 @@ func TestRenderUnknownKindAppended(t *testing.T) {
 		t.Fatalf("expected unknown kind rendered with title-cased heading, got:\n%s", got)
 	}
 }
+
+func TestRenderRunnableWorkflow(t *testing.T) {
+	entries := []entry.Entry{
+		{
+			Kind: "workflow", Name: "quality-gate", Body: "Run all checks.\nDetails here.",
+			Fields: map[string]string{
+				"params": `[{"name":"root_path","required":true},{"name":"paths"}]`,
+				"steps":  `[{"id":"lint","tool":"lint"}]`,
+			},
+		},
+		{
+			Kind: "workflow", Name: "internal", Body: "Hidden.",
+			Fields: map[string]string{"expose_as_tool": "false", "steps": `[{"id":"a","tool":"x"}]`},
+		},
+		{Kind: "workflow", Name: "deploy", Body: "Deploy to staging first."},
+	}
+	got := Render(entries)
+	for _, want := range []string{
+		"Runnable workflow: call `quality_gate`(root_path, paths) — Run all checks.",
+		"Runnable workflow: call `run_workflow`(name=\"internal\", args={}) — Hidden.",
+		"Deploy to staging first.",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, `"tool":"lint"`) || strings.Contains(got, "Details here.") {
+		t.Errorf("runnable workflow dumped steps or full body:\n%s", got)
+	}
+}

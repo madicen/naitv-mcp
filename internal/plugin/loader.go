@@ -8,6 +8,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/madicen/naitv-mcp/internal/workflows"
 	"github.com/madicen/naitv-mcp/internal/xpath"
 )
 
@@ -45,6 +46,11 @@ func validateManifest(m Manifest, source string) error {
 		}
 		if spec.Name == "" {
 			return fmt.Errorf("plugin manifest %q: entry[%d] missing name", source, i)
+		}
+		if e := spec.ToEntry(""); workflows.IsRunnable(e) {
+			if _, err := workflows.ParseDef(e); err != nil {
+				return fmt.Errorf("plugin manifest %q: entry[%d]: %w", source, i, err)
+			}
 		}
 	}
 	return nil

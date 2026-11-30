@@ -18,6 +18,9 @@ hot-reloads without a restart.
 
 Entry `name` → MCP tool name (sanitised). Entry `body` → MCP description.
 
+To chain several tools into one server-executed check sequence with a single
+compact report, see [Runnable workflows](WORKFLOWS.md).
+
 ### Text mode (`io_mode=text`, default)
 
 Stdout/stderr are returned as formatted text. Non-zero exit is not treated as a

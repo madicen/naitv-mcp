@@ -147,6 +147,14 @@ naitv-mcp import file.json [--replace] # restore from export
 naitv-mcp doctor                       # DB/FTS health checks + client config snippets
 ```
 
+### Runnable workflows (hooks, editors, CI)
+
+```bash
+naitv-mcp workflow list
+naitv-mcp workflow run quality-gate --arg root_path=. [--args-json '{...}'] [--format report|json]
+# exit 0 = ok, 1 = findings/failed steps, 2 = runner error
+```
+
 ### Init bundle with kind filter
 
 ```bash
@@ -185,6 +193,8 @@ naitv-mcp seed-demo    # idempotent; populates the default DB if empty
 | `add_entry` | Propose a new entry (queued as `pending` for review). |
 | `update_entry` | Propose an update to an existing active entry (queued as `pending`). |
 | `list_tools` | List active executable tool entries (`kind=tool` with an `exec` field). |
+| `run_workflow` | Run a runnable workflow (`name`, `args`) server-side and return one JSON result with a compact fix `report`. |
+| `list_workflows` | List runnable workflows (`kind=workflow` with a `steps` field) and their params. |
 | `install_plugin` | Install a plugin from URL, path, or registry name (proposals queued for review). |
 | `list_plugins` | List installed plugins with version and entry count. |
 | `list_available_plugins` | Fetch plugins from the public registry (or a custom `registry_url`). |
@@ -196,6 +206,8 @@ naitv-mcp seed-demo    # idempotent; populates the default DB if empty
 Write tools never modify active data directly — they always create a proposal you approve in the TUI.
 
 **Dynamic executable tools:** any active `kind=tool` entry with an `exec` field is also registered as an MCP tool (named after the entry). Agents can call these after you approve them in the Review tab; the server hot-reloads tools automatically and emits `tools/list_changed` — no restart needed. Set `io_mode=json` for structured stdin/stdout JSON scripts (see [docs/TOOLS.md](docs/TOOLS.md)).
+
+**Runnable workflows:** a `kind=workflow` entry with a `steps` field is executed by the server: it runs the listed tools in order, aggregates their findings, and returns one compact report (`All checks passed.` or a numbered fix list). Each is also exposed as its own tool (e.g. `quality_gate(root_path)`) and can be run without a model via `naitv-mcp workflow run`. See [docs/WORKFLOWS.md](docs/WORKFLOWS.md).
 
 ## Keyboard reference
 
@@ -270,12 +282,13 @@ Browse the public plugin registry, install plugins (entries land in Review for a
 
 ```
 naitv-mcp/
-├── cmd/naitv-mcp/main.go     # entry point: TUI, serve, init, export, import, doctor, seed-demo
+├── cmd/naitv-mcp/main.go     # entry point: TUI, serve, init, export, import, doctor, seed-demo, workflow
 ├── internal/
 │   ├── mcp/server.go           # MCP tool definitions & handlers
 │   ├── instructions/           # renders entries → initialization document
 │   ├── store/store.go          # SQLite CRUD + FTS + approval workflow
 │   ├── tools/                  # executable tool defs + sh -c runner
+│   ├── workflows/              # runnable workflows: step parsing, runner, report
 │   ├── plugin/                 # JSON manifest install/uninstall
 │   ├── setup/                  # set_project, continue config helpers
 │   └── tui/                    # Bubble Tea models (entries, review, plugins, form)
